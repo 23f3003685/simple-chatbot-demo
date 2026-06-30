@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Chat</title>
+
+<style>
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+    font-family:Segoe UI,sans-serif;
+}
+
+body{
+    background:#0f172a;
+    color:white;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    height:100vh;
+}
+
+#app{
+    width:850px;
+    height:90vh;
+    background:#1e293b;
+    border-radius:14px;
+    display:flex;
+    flex-direction:column;
+    overflow:hidden;
+    box-shadow:0 0 25px rgba(0,0,0,.4);
+}
+
+header{
+    height:60px;
+    background:#111827;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:15px;
+    font-size:20px;
+}
+
+header button{
+    background:#2563eb;
+    color:white;
+    border:none;
+    padding:8px 15px;
+    border-radius:8px;
+    cursor:pointer;
+}
+
+#chat{
+    flex:1;
+    overflow:auto;
+    padding:20px;
+}
+
+.msg{
+    margin-bottom:18px;
+    white-space:pre-wrap;
+    line-height:1.5;
+}
+
+.user{
+    color:#7dd3fc;
+}
+
+.assistant{
+    color:#d1fae5;
+}
+
+footer{
+    display:flex;
+    padding:15px;
+    gap:10px;
+    background:#111827;
+}
+
+textarea{
+    flex:1;
+    resize:none;
+    height:60px;
+    border:none;
+    border-radius:10px;
+    padding:10px;
+    background:#334155;
+    color:white;
+}
+
+button.send{
+    width:120px;
+    border:none;
+    border-radius:10px;
+    background:#22c55e;
+    color:white;
+    cursor:pointer;
+}
+
+dialog{
+    border:none;
+    border-radius:12px;
+    padding:20px;
+    width:400px;
+}
+
+dialog input{
+    width:100%;
+    margin-top:5px;
+    margin-bottom:15px;
+    padding:10px;
+}
+
+dialog button{
+    margin-top:10px;
+    padding:10px;
+}
+</style>
+
+</head>
+<body>
+
+<div id="app">
+
+<header>
+<div>AI Chat</div>
+<button id="settingsBtn">⚙ Settings</button>
+</header>
+
+<div id="chat"></div>
+
+<footer>
+<textarea id="prompt" placeholder="Ask anything..."></textarea>
+<button class="send">Send</button>
+</footer>
+
+</div>
+
+<dialog id="settings">
+
+<h2>Settings</h2>
+
+<label>Base URL</label>
+<input id="baseUrl">
+
+<label>API Key</label>
+<input id="apiKey" type="password">
+
+<label>Model</label>
+<input id="model">
+
+<button id="save">Save</button>
+
+</dialog>
+
+<script>
+
+const chat=document.getElementById("chat");
+const prompt=document.getElementById("prompt");
+
+const dlg=document.getElementById("settings");
+
+const baseInput=document.getElementById("baseUrl");
+const keyInput=document.getElementById("apiKey");
+const modelInput=document.getElementById("model");
+
+document.getElementById("settingsBtn").onclick=()=>{
+    baseInput.value=localStorage.getItem("baseUrl")||"https://api.openai.com/v1";
+    keyInput.value=localStorage.getItem("apiKey")||"";
+    modelInput.value=localStorage.getItem("model")||"gpt-4.1-mini";
+    dlg.showModal();
+};
+
+document.getElementById("save").onclick=()=>{
+
+localStorage.setItem("baseUrl",baseInput.value);
+
+localStorage.setItem("apiKey",keyInput.value);
+
+localStorage.setItem("model",modelInput.value);
+
+dlg.close();
+
+};
+
+const messages=[];
+
+function add(role,text){
+
+const div=document.createElement("div");
+
+div.className="msg "+role;
+
+div.innerHTML="<b>"+role+"</b><br>"+text;
+
+chat.appendChild(div);
+
+chat.scrollTop=chat.scrollHeight;
+
+return div;
+
+}
+
+document.querySelector(".send").onclick=send;
+
+prompt.addEventListener("keydown",e=>{
+
+if(e.key==="Enter" && !e.shiftKey){
+
+e.preventDefault();
+
+send();
+
+}
+
+});
+
+async function send(){
+
+const text=prompt.value.trim();
+
+if(!text) return;
+
+prompt.value="";
+
+messages.push({
+
+role:"user",
+
+content:text
+
+});
+
+add("user",text);
+
+const assistant=add("assistant","");
+
+messages.push({
+
+role:"assistant",
+
+content:""
+
+});
+
+const apiKey=localStorage.getItem("apiKey");
+
+const base=localStorage.getItem("baseUrl");
+
+const model=localStorage.getItem("model");
+
+if(!apiKey){
+
+assistant.innerHTML="<b>assistant</b><br>Please configure settings.";
+
+return;
+
+}
+
+const response=await fetch(base+"/chat/completions",{
+
+method:"POST",
+
+headers:{
+
+"Content-Type":"application/json",
+
+"Authorization":"Bearer "+apiKey
+
+},
+
+body:JSON.stringify({
+
+model:model,
+
+messages:messages,
+
+stream:true
+
+})
+
+});
+
+const reader=response.body.getReader();
+
+const decoder=new TextDecoder();
+
+let answer="";
+
+while(true){
+
+const {done,value}=await reader.read();
+
+if(done) break;
+
+const chunk=decoder.decode(value);
+
+const lines=chunk.split("\n");
+
+for(const line of lines){
+
+if(!line.startsWith("data:")) continue;
+
+const data=line.replace("data:","").trim();
+
+if(data==="[DONE]") continue;
+
+try{
+
+const json=JSON.parse(data);
+
+const token=json.choices[0].delta.content;
+
+if(token){
+
+answer+=token;
+
+assistant.innerHTML="<b>assistant</b><br>"+answer;
+
+chat.scrollTop=chat.scrollHeight;
+
+}
+
+}catch(e){}
+
+}
+
+}
+
+messages[messages.length-1].content=answer;
+
+}
+
+</script>
+
+</body>
+</html>
